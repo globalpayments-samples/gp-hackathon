@@ -48,14 +48,35 @@ public final class Main {
 
         try {
             String raw = readBody(exchange.getRequestBody());
-            respond(exchange, 200, handler.handle(raw.trim().isEmpty() ? new JSONObject() : new JSONObject(raw)));
+            JSONObject body;
+            try {
+                body = raw.trim().isEmpty() ? new JSONObject() : new JSONObject(raw);
+            } catch (org.json.JSONException error) {
+                throw new IllegalArgumentException("Request body must be valid JSON", error);
+            }
+            respond(exchange, 200, handler.handle(body));
         } catch (IllegalArgumentException error) {
             respond(exchange, 400, error(error.getMessage()));
         } catch (IllegalStateException error) {
             respond(exchange, 503, error(error.getMessage()));
+        } catch (com.global.api.entities.exceptions.GatewayException error) {
+            respond(exchange, 502, error(gatewayMessage(error)));
         } catch (Exception error) {
-            respond(exchange, 502, error(error.getMessage()));
+            error.printStackTrace();
+            respond(exchange, 502, error("Unexpected error"));
         }
+    }
+
+    // GP's own error code and message go back like they do in the other
+    // languages. Any other failure is only logged.
+    private static String gatewayMessage(com.global.api.entities.exceptions.GatewayException error) {
+        if (error.getResponseCode() != null && error.getMessage() != null) {
+            // The SDK message starts with the HTTP status, the other languages show GP's code.
+            return "Status Code: " + error.getResponseCode() + " - "
+                + error.getMessage().replaceFirst("^Status Code: \\d+ - ", "");
+        }
+        error.printStackTrace();
+        return "Unexpected error";
     }
 
     private static JSONObject error(String message) {
